@@ -2,6 +2,8 @@ name: Build Alo Solar Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main ]
   push:
     branches: [ main, master ]
 
@@ -19,7 +21,7 @@ jobs:
       - name: Get packages
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze || true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Build APK
         run: flutter build apk --debug
       - name: Upload APK
