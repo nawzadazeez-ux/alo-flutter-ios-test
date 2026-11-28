@@ -1991,6 +1991,7 @@ class MorePage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
+                _nativeLink(context, Icons.wb_sunny_outlined, mobileLabel('Solar forecast','پێشبینی وزەی خۆر','توقعات الطاقة الشمسية'), mobileLabel('7-day energy estimate','خەمڵاندنی وزە بۆ ٧ ڕۆژ','تقدير الطاقة لسبعة أيام'), const SolarForecastPage()),
                 _nativeLink(context, Icons.monitor_heart_outlined, tr('monitoring'), tr('monitoringSub'), const MonitoringPage()),
                 _nativeLink(context, Icons.groups_2_outlined, tr('dealerArea'), tr('dealerSub'), const DealerPage()),
                 _nativeLink(context, Icons.badge_outlined, tr('installer'), tr('installerSub'), const InstallerPage()),
@@ -2035,6 +2036,49 @@ class MorePage extends StatelessWidget {
 }
 
 String mobileLabel(String en, String ku, String ar) => appLang.value == 'en' ? en : appLang.value == 'ar' ? ar : ku;
+
+class SolarForecastPage extends StatefulWidget {
+  const SolarForecastPage({super.key});
+  @override State<SolarForecastPage> createState() => _SolarForecastPageState();
+}
+class _SolarForecastPageState extends State<SolarForecastPage> {
+  final capacity = TextEditingController(text: '5');
+  late Future<Map<String,dynamic>> forecast;
+  @override void initState(){super.initState();forecast=load();}
+  @override void dispose(){capacity.dispose();super.dispose();}
+  Future<Map<String,dynamic>> load() async {
+    final uri=Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'36.19','longitude':'44.01','daily':'shortwave_radiation_sum,precipitation_sum,temperature_2m_max','timezone':'Asia/Baghdad','forecast_days':'7'});
+    final response=await http.get(uri).timeout(const Duration(seconds:20));
+    if(response.statusCode!=200)throw Exception('Forecast unavailable');
+    final decoded=jsonDecode(response.body);
+    if(decoded is! Map || decoded['daily'] is! Map)throw const FormatException('Invalid forecast');
+    return Map<String,dynamic>.from(decoded['daily'] as Map);
+  }
+  String label(String en,String ku,String ar)=>mobileLabel(en,ku,ar);
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(label('Solar forecast','پێشبینی وزەی خۆر','توقعات الطاقة الشمسية')),actions:[IconButton(onPressed:()=>setState(()=>forecast=load()),icon:const Icon(Icons.refresh))]),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      Text(label('Erbil • 7 days','هەولێر • ٧ ڕۆژ','أربيل • ٧ أيام'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900)),
+      const SizedBox(height:12),
+      TextField(controller:capacity,keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:label('Installed solar capacity (kWp)','توانای پانێڵ (kWp)','قدرة الألواح (kWp)'),prefixIcon:const Icon(Icons.solar_power))),
+      const SizedBox(height:12),
+      Text(label('Indicative estimate: irradiation × capacity × 0.80. Actual output depends on roof orientation, shading and equipment.','خەمڵاندنە؛ بەرهەمی ڕاستەقینە بە ئاراستە و سێبەر و ئامێرەکان دەگۆڕێت.','تقدير تقريبي يعتمد على الإشعاع والقدرة ومعامل 0.80؛ يتغير الإنتاج الفعلي حسب الاتجاه والظل والمعدات.')),
+      const SizedBox(height:12),
+      FutureBuilder<Map<String,dynamic>>(future:forecast,builder:(context,snapshot){
+        if(snapshot.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snapshot.hasError||!snapshot.hasData)return Card(child:ListTile(title:Text(label('Forecast unavailable','پێشبینی بەردەست نییە','التوقعات غير متاحة')),trailing:IconButton(onPressed:()=>setState(()=>forecast=load()),icon:const Icon(Icons.refresh))));
+        final d=snapshot.data!, dates=d['time'] as List? ?? [], radiation=d['shortwave_radiation_sum'] as List? ?? [], rain=d['precipitation_sum'] as List? ?? [];
+        final size=double.tryParse(capacity.text);
+        return Column(children:[for(int i=0;i<dates.length;i++) Card(child:ListTile(
+          leading:const Icon(Icons.wb_sunny_outlined,color:kGreen),
+          title:Text(dates[i].toString()),
+          subtitle:Text(i<rain.length&&rain[i]!=null?'${rain[i]} mm': '—'),
+          trailing:Text(size!=null&&size.isFinite&&size>0&&i<radiation.length&&radiation[i] is num?'${((radiation[i] as num)/3.6*size*.8).toStringAsFixed(1)} kWh':'—',style:const TextStyle(fontWeight:FontWeight.w900)),
+        )),const SizedBox(height:12),const Text('Weather data: Open-Meteo')]);
+      }),
+    ]),
+  );
+}
 
 class MonitoringPage extends StatefulWidget {
   const MonitoringPage({super.key});
