@@ -1991,6 +1991,7 @@ class MorePage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
+                _nativeLink(context, Icons.wb_sunny_outlined, mobileLabel('Solar forecast','پێشبینی وزەی خۆر','توقعات الطاقة الشمسية'), mobileLabel('7-day energy estimate','خەمڵاندنی وزە بۆ ٧ ڕۆژ','تقدير الطاقة لسبعة أيام'), const SolarForecastPage()),
                 _nativeLink(context, Icons.monitor_heart_outlined, tr('monitoring'), tr('monitoringSub'), const MonitoringPage()),
                 _nativeLink(context, Icons.groups_2_outlined, tr('dealerArea'), tr('dealerSub'), const DealerPage()),
                 _nativeLink(context, Icons.badge_outlined, tr('installer'), tr('installerSub'), const InstallerPage()),
@@ -2034,35 +2035,114 @@ class MorePage extends StatelessWidget {
       );
 }
 
-class MonitoringPage extends StatelessWidget {
+String mobileLabel(String en, String ku, String ar) => appLang.value == 'en' ? en : appLang.value == 'ar' ? ar : ku;
+
+class SolarForecastPage extends StatefulWidget {
+  const SolarForecastPage({super.key});
+  @override State<SolarForecastPage> createState() => _SolarForecastPageState();
+}
+class _SolarForecastPageState extends State<SolarForecastPage> {
+  final capacity = TextEditingController(text: '5');
+  late Future<Map<String,dynamic>> forecast;
+  @override void initState(){super.initState();forecast=load();}
+  @override void dispose(){capacity.dispose();super.dispose();}
+  Future<Map<String,dynamic>> load() async {
+    final uri=Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'36.19','longitude':'44.01','daily':'shortwave_radiation_sum,precipitation_sum,temperature_2m_max','timezone':'Asia/Baghdad','forecast_days':'7'});
+    final response=await http.get(uri).timeout(const Duration(seconds:20));
+    if(response.statusCode!=200)throw Exception('Forecast unavailable');
+    final decoded=jsonDecode(response.body);
+    if(decoded is! Map || decoded['daily'] is! Map)throw const FormatException('Invalid forecast');
+    return Map<String,dynamic>.from(decoded['daily'] as Map);
+  }
+  String label(String en,String ku,String ar)=>mobileLabel(en,ku,ar);
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(label('Solar forecast','پێشبینی وزەی خۆر','توقعات الطاقة الشمسية')),actions:[IconButton(onPressed:()=>setState(()=>forecast=load()),icon:const Icon(Icons.refresh))]),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      Text(label('Erbil • 7 days','هەولێر • ٧ ڕۆژ','أربيل • ٧ أيام'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900)),
+      const SizedBox(height:12),
+      TextField(controller:capacity,keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:label('Installed solar capacity (kWp)','توانای پانێڵ (kWp)','قدرة الألواح (kWp)'),prefixIcon:const Icon(Icons.solar_power))),
+      const SizedBox(height:12),
+      Text(label('Indicative estimate: irradiation × capacity × 0.80. Actual output depends on roof orientation, shading and equipment.','خەمڵاندنە؛ بەرهەمی ڕاستەقینە بە ئاراستە و سێبەر و ئامێرەکان دەگۆڕێت.','تقدير تقريبي يعتمد على الإشعاع والقدرة ومعامل 0.80؛ يتغير الإنتاج الفعلي حسب الاتجاه والظل والمعدات.')),
+      const SizedBox(height:12),
+      FutureBuilder<Map<String,dynamic>>(future:forecast,builder:(context,snapshot){
+        if(snapshot.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snapshot.hasError||!snapshot.hasData)return Card(child:ListTile(title:Text(label('Forecast unavailable','پێشبینی بەردەست نییە','التوقعات غير متاحة')),trailing:IconButton(onPressed:()=>setState(()=>forecast=load()),icon:const Icon(Icons.refresh))));
+        final d=snapshot.data!, dates=d['time'] as List? ?? [], radiation=d['shortwave_radiation_sum'] as List? ?? [], rain=d['precipitation_sum'] as List? ?? [];
+        final size=double.tryParse(capacity.text);
+        return Column(children:[for(int i=0;i<dates.length;i++) Card(child:ListTile(
+          leading:const Icon(Icons.wb_sunny_outlined,color:kGreen),
+          title:Text(dates[i].toString()),
+          subtitle:Text(i<rain.length&&rain[i]!=null?'${rain[i]} mm': '—'),
+          trailing:Text(size!=null&&size.isFinite&&size>0&&i<radiation.length&&radiation[i] is num?'${((radiation[i] as num)/3.6*size*.8).toStringAsFixed(1)} kWh':'—',style:const TextStyle(fontWeight:FontWeight.w900)),
+        )),const SizedBox(height:12),const Text('Weather data: Open-Meteo')]);
+      }),
+    ]),
+  );
+}
+
+class MonitoringPage extends StatefulWidget {
   const MonitoringPage({super.key});
   @override
+  State<MonitoringPage> createState() => _MonitoringPageState();
+}
+
+class _MonitoringPageState extends State<MonitoringPage> {
+  late Future<Map<String, dynamic>> data;
+  @override
+  void initState() { super.initState(); data = load(); }
+  Future<Map<String, dynamic>> load() async {
+    final response = await http.get(Uri.parse('$kSite/api/deye/dashboard'), headers: {'Accept': 'application/json', 'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) throw Exception('Monitoring unavailable');
+    final result = jsonDecode(response.body);
+    if (result is! Map<String, dynamic> || result['stations'] is! List) throw const FormatException('Invalid dashboard');
+    return result;
+  }
+  double n(dynamic v) => double.tryParse(v.toString()) ?? 0;
+  String kw(dynamic v) => v == null ? '—' : '${(n(v)/1000).toStringAsFixed(2)} kW';
+  String masked(dynamic v) {
+    final chars = (v ?? '').toString().trim().runes.take(2);
+    return '${String.fromCharCodes(chars)}******';
+  }
+  void reload() { setState(() => data = load()); }
+  @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr('monitoring'))),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Center(child: Image.asset('assets/images/alo_logo.png', width: 190)),
-            const SizedBox(height: 20),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  children: [
-                    const Icon(Icons.monitor_heart_outlined, size: 60, color: kGreen),
-                    const SizedBox(height: 14),
-                    Text(tr('notLinked'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 10),
-                    Text(tr('nativeOnly'), textAlign: TextAlign.center, style: const TextStyle(color: kMuted)),
-                    const SizedBox(height: 18),
-                    FilledButton.icon(onPressed: () => launchUrl(Uri.parse('https://wa.me/9647764400440'), mode: LaunchMode.externalApplication), icon: const Icon(Icons.chat), label: Text(tr('connectSystem'))),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+    appBar: AppBar(title: Text(tr('monitoring')), actions: [IconButton(onPressed: reload, icon: const Icon(Icons.refresh))]),
+    body: FutureBuilder<Map<String, dynamic>>(future: data, builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+      if (snapshot.hasError || !snapshot.hasData) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.cloud_off_outlined, size: 56), const SizedBox(height: 16),
+        Text(mobileLabel('Monitoring is currently unavailable.', 'چاودێری لە ئێستادا بەردەست نییە.', 'المراقبة غير متاحة حالياً.'), textAlign: TextAlign.center),
+        const SizedBox(height: 16), FilledButton(onPressed: reload, child: Text(mobileLabel('Try again','دووبارە هەوڵ بدە','حاول مجدداً')))
+      ])));
+      final rows = (snapshot.data!['stations'] as List).whereType<Map>().toList();
+      final online = rows.where((s) => s['status'] == 'online').length;
+      final generation = rows.fold<double>(0, (sum,s) => sum+n(s['generationPower']));
+      final consumption = rows.fold<double>(0, (sum,s) => sum+n(s['consumptionPower']));
+      return RefreshIndicator(onRefresh: () async { reload(); try { await data; } catch (_) {} }, child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
+          Text(mobileLabel('Live solar fleet • Read only','چاودێری سیستەمەکان • تەنها بۆ بینین','مراقبة الأنظمة • للعرض فقط'), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Text(mobileLabel('Customer names are masked. Readings may be delayed.','ناوی کڕیاران شاردراوەتەوە. داتا لەوانەیە دواکەوتوو بێت.','أسماء العملاء مخفية. قد تتأخر القراءات.')),
+          const SizedBox(height: 12),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+            ListTile(title: Text(mobileLabel('Systems','سیستەمەکان','الأنظمة')), trailing: Text('$online / ${rows.length}')),
+            ListTile(title: Text(mobileLabel('Generation','بەرهەمهێنان','الإنتاج')), trailing: Text(kw(generation))),
+            ListTile(title: Text(mobileLabel('Consumption','بەکارهێنان','الاستهلاك')), trailing: Text(kw(consumption))),
+            Text('${snapshot.data!['updatedAt'] ?? ''}', style: const TextStyle(fontSize: 12)),
+          ]))),
+          if (rows.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(mobileLabel('No systems returned','هیچ سیستەمێک نەدۆزرایەوە','لا توجد أنظمة'))),
+          for (final s in rows) Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Expanded(child: Text(masked(s['customerName']), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))), Icon(Icons.circle, size: 10, color: s['status']=='online' ? Colors.green : Colors.grey)]),
+            const Divider(),
+            ListTile(dense: true, leading: const Icon(Icons.solar_power), title: Text(mobileLabel('Solar','خۆر','الشمس')), trailing: Text(kw(s['generationPower']))),
+            ListTile(dense: true, leading: const Icon(Icons.home_outlined), title: Text(mobileLabel('Load','لۆد','الحمل')), trailing: Text(kw(s['consumptionPower']))),
+            ListTile(dense: true, leading: const Icon(Icons.battery_charging_full), title: Text(mobileLabel('Battery','پاتری','البطارية')), trailing: Text(s['batterySOC']==null?'—':'${n(s['batterySOC']).toStringAsFixed(0)}%')),
+            ListTile(dense: true, leading: const Icon(Icons.bolt), title: Text(mobileLabel('Grid','تۆڕ','الشبكة')), trailing: Text(kw(s['gridPower']))),
+            Text('${s['lastUpdateTime'] ?? ''}', style: const TextStyle(fontSize: 11)),
+          ]))),
+        ]));
+    }),
+  );
 }
 
 class DealerPage extends StatefulWidget {

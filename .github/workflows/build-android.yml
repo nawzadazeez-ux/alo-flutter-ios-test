@@ -2,6 +2,8 @@ name: Build Alo Solar Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main ]
   push:
     branches: [ main, master ]
 
@@ -10,16 +12,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.9'
           channel: stable
           cache: true
+      - name: Pin Flutter JDK
+        run: |
+          java -version
+          flutter config --jdk-dir="$JAVA_HOME"
       - name: Repair/generate Android platform files
         run: flutter create . --platforms=android --org com.alosolarenergy
       - name: Get packages
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze || true
+        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
       - name: Build APK
         run: flutter build apk --debug
       - name: Upload APK
@@ -27,3 +38,4 @@ jobs:
         with:
           name: Alo-Solar-Energy-Android-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
